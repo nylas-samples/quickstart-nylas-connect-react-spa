@@ -1,78 +1,123 @@
 import { useEffect, useState } from 'react';
 import { NylasConnect, type ConnectResult } from '@nylas/connect';
 
+// Initialize Nylas Connect with your Client ID
+const nylas = new NylasConnect({
+  clientId: import.meta.env.VITE_NYLAS_CLIENT_ID || 'YOUR_CLIENT_ID',
+  redirectUri: window.location.origin,
+  apiUrl: import.meta.env.VITE_NYLAS_API_URL || 'https://api.us.nylas.com',
+});
+
 function App() {
   const [grant, setGrant] = useState<ConnectResult | null>(null);
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [nylasConnect, setNylasConnect] = useState<NylasConnect | null>(null);
 
-  // Initialize Nylas Connect
+  // ============================================================
+  // NYLAS CONNECT SETUP - Step 1: Initialize & Listen to Events
+  // ============================================================
   useEffect(() => {
-    const initNylas = async () => {
-      const clientId = import.meta.env.VITE_NYLAS_CLIENT_ID || 'YOUR_CLIENT_ID';
-      
-      const nylas = new NylasConnect({
-        clientId,
-        redirectUri: window.location.origin,
-        apiUrl: 'https://api.eu.nylas.com',
-      });
-
+    const initializeNylas = async () => {
       setNylasConnect(nylas);
 
-      // Handle callback when user returns from authentication
-      try {
-        const callbackGrant = await nylas.callback();
-        if (callbackGrant) {
-          setGrant(callbackGrant);
-          // Store in sessionStorage for persistence
-          sessionStorage.setItem('nylasGrant', JSON.stringify(callbackGrant));
+      // ============================================================
+      // NYLAS CONNECT - Step 2: Subscribe to Connection Events
+      // ============================================================
+      // The SDK emits events for all authentication and session changes.
+      // Available events include:
+      // - Authentication: CONNECT_SUCCESS, CONNECT_ERROR, CONNECT_CANCELLED
+      // - Session: SESSION_RESTORED, SESSION_EXPIRED, SIGNED_IN, SIGNED_OUT
+      // - Token: TOKEN_REFRESHED, TOKEN_REFRESH_ERROR
+      // - Popup: CONNECT_POPUP_OPENED, CONNECT_POPUP_CLOSED
+      // See: https://developer.nylas.com/docs/v3/connect/events/
+      
+      const unsubscribe = nylas.onConnectStateChange((event, session) => {
+        console.log('Nylas Connect Event:', event, session);
+
+        // Handle successful authentication
+        if (event === 'CONNECT_SUCCESS' && session) {
+          setGrant(session);
+          setIsLoading(false);
+          setError(null);
         }
-      } catch (err) {
-        console.error('Callback handling failed:', err);
+        
+        // Handle authentication errors
+        else if (event === 'CONNECT_ERROR') {
+          setError('Failed to connect. Please try again.');
+          setIsLoading(false);
+        }
+        
+        // Handle cancelled authentication
+        else if (event === 'CONNECT_CANCELLED') {
+          setError('Connection cancelled.');
+          setIsLoading(false);
+        }
+        
+        // Handle user sign out
+        else if (event === 'SIGNED_OUT') {
+          setGrant(null);
+          setError(null);
+        }
+        
+        // Handle session restoration (e.g., page refresh)
+        else if (event === 'SESSION_RESTORED' && session) {
+          setGrant(session);
+        }
+        
+        // Handle expired sessions
+        else if (event === 'SESSION_EXPIRED') {
+          setGrant(null);
+          setError('Session expired. Please sign in again.');
+        }
+      });
+
+      // Handle OAuth callback on page load (this checks for existing session too)
+      try {
+        const existingSession = await nylas.callback();
+        // If there's an existing session, set it immediately
+        if (existingSession) {
+          setGrant(existingSession);
+        }
+      } catch (error) {
+        console.error('Callback error:', error);
       }
 
-      // Check if there's an existing grant in sessionStorage
-      const storedGrant = sessionStorage.getItem('nylasGrant');
-      if (storedGrant) {
-        try {
-          setGrant(JSON.parse(storedGrant));
-        } catch (err) {
-          console.error('Failed to parse stored grant:', err);
-        }
-      }
+      // Cleanup: unsubscribe when component unmounts
+      return unsubscribe;
     };
 
-    initNylas();
+    const unsubscribePromise = initializeNylas();
+
+    return () => {
+      unsubscribePromise.then(unsubscribe => unsubscribe());
+    };
   }, []);
 
+  // ============================================================
+  // NYLAS CONNECT - Step 3: Connect & Disconnect Handlers
+  // ============================================================
   const handleConnect = async () => {
     if (!nylasConnect) return;
 
     setIsLoading(true);
     setError(null);
 
-    try {
-      const newGrant = await nylasConnect.connect({ method: 'popup' });
-      if (typeof newGrant !== 'string') {
-        setGrant(newGrant);
-        // Store in sessionStorage
-        sessionStorage.setItem('nylasGrant', JSON.stringify(newGrant));
-      }
-    } catch (err) {
-      const errorMessage = err instanceof Error ? err.message : 'Connection failed';
-      setError(errorMessage);
-      console.error('Connection failed:', errorMessage);
-    } finally {
+    // Open authentication popup - state updates via event listener
+    nylasConnect.connect({ method: 'popup' }).catch((err) => {
+      setError(err.message || 'Connection failed');
       setIsLoading(false);
-    }
+    });
   };
 
-  const handleClearSession = () => {
-    setGrant(null);
-    sessionStorage.removeItem('nylasGrant');
-    setError(null);
+  const handleDisconnect = () => {
+    // Logout - state updates via event listener
+    nylasConnect?.logout();
   };
+
+  // ============================================================
+  // UI RENDERING
+  // ============================================================
 
   // Success view when grant exists
   if (grant) {
@@ -124,7 +169,7 @@ function App() {
             </div>
 
             <button
-              onClick={handleClearSession}
+              onClick={handleDisconnect}
               className="w-full bg-[#2a2a2a] hover:bg-[#3a3a3a] text-white text-sm font-medium py-2.5 px-4 rounded-lg transition-all duration-200 border border-[#3a3a3a] hover:border-[#4a4a4a]"
             >
               Disconnect

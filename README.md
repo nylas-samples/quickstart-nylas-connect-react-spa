@@ -8,6 +8,7 @@ A minimal React SPA demonstrating the power and simplicity of the `@nylas/connec
 
 - 🚀 One-line SDK setup
 - 🔐 Secure popup authentication flow
+- 📡 Event-driven state management
 - ✨ Automatic callback handling
 - 📧 Instant access to grant information
 - 🎨 Beautiful dark mode UI with Tailwind CSS
@@ -87,22 +88,40 @@ const nylas = new NylasConnect({
 });
 ```
 
-### 2. Handle Callbacks
+### 2. Listen to Connection Events
 
 ```typescript
-await nylas.callback();
+const unsubscribe = nylas.onConnectStateChange((event, session) => {
+  if (event === 'CONNECT_SUCCESS' && session) {
+    console.log('Connected:', session.grantInfo?.email);
+  } else if (event === 'SESSION_RESTORED' && session) {
+    console.log('Session restored');
+  } else if (event === 'SIGNED_OUT') {
+    console.log('User signed out');
+  }
+});
+
+// Handle OAuth callback
+nylas.callback();
 ```
+
+**Available Events:**
+- **Authentication**: `CONNECT_SUCCESS`, `CONNECT_ERROR`, `CONNECT_CANCELLED`, `CONNECT_STARTED`
+- **Session**: `SESSION_RESTORED`, `SESSION_EXPIRED`, `SIGNED_IN`, `SIGNED_OUT`
+- **Token**: `TOKEN_REFRESHED`, `TOKEN_REFRESH_ERROR`
+- **Popup**: `CONNECT_POPUP_OPENED`, `CONNECT_POPUP_CLOSED`
+- And more!
+
+> 📚 See [`EVENTS.md`](./EVENTS.md) for complete event reference with examples
 
 ### 3. Connect with One Click
 
 ```typescript
-try {
-  const grant = await nylas.connect({ method: 'popup' });
-  console.log(grant.id, grant.provider, grant.grantInfo?.name);
-} catch (error) {
-  console.error('Connection failed:', error.message);
-}
+// Open authentication popup - events handle state updates
+await nylas.connect({ method: 'popup' });
 ```
+
+The SDK emits events for all state changes, making integration clean and reactive!
 
 ## Project Structure
 
@@ -123,8 +142,9 @@ try {
    - User's full name
    - Email address
    - Grant ID
-   - Provider information
-   - Option to clear the session
+   - Disconnect button
+
+> 💡 The SDK automatically manages session persistence across page refreshes!
 
 ## Technologies Used
 
