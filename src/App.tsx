@@ -151,7 +151,7 @@ function App() {
               {grant.grantInfo?.name && (
                 <div className="bg-[#0a0a0a] rounded-lg p-4 border border-[#2a2a2a]">
                   <p className="text-xs text-gray-500 mb-1">Name</p>
-                  <p className="text-sm text-white">{grant.grantInfo.name}</p>
+                  <p className="text-sm text-white">{grant.grantInfo?.familyName}</p>
                 </div>
               )}
               
